@@ -1,0 +1,76 @@
+name: Build Malayali TV Home
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract uploaded project ZIP
+        run: |
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ! -f "settings.gradle" ] && [ ! -f "settings.gradle.kts" ] && [ ${#zips[@]} -gt 0 ]; then
+            echo "Extracting ${zips[0]}..."
+            mkdir -p extracted_src
+            unzip -oq "${zips[0]}" -d extracted_src
+            sub_count=$(find extracted_src -mindepth 1 -maxdepth 1 -type d | wc -l)
+            file_count=$(find extracted_src -mindepth 1 -maxdepth 1 -type f | wc -l)
+            if [ "$sub_count" -eq 1 ] && [ "$file_count" -eq 0 ]; then
+              inner_dir=$(find extracted_src -mindepth 1 -maxdepth 1 -type d)
+              cp -rn "$inner_dir"/* . 2>/dev/null || true
+              cp -rn "$inner_dir"/.[!.]* . 2>/dev/null || true
+            else
+              cp -rn extracted_src/* . 2>/dev/null || true
+              cp -rn extracted_src/.[!.]* . 2>/dev/null || true
+            fi
+          fi
+          ls -la
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
+      - name: Install Android SDK platforms & build-tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-33" "platforms;android-28" "build-tools;33.0.2"
+
+      - name: Build Release APK (Gradle)
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Stage APK as MalayaliTVHome.apk
+        run: |
+          mkdir -p dist
+          APK_PATH=$(find . -path "*/build/outputs/apk/release/*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "ERROR: APK not built!"
+            exit 1
+          fi
+          echo "Found APK: $APK_PATH"
+          cp "$APK_PATH" "dist/MalayaliTVHome.apk"
+          ls -lh dist/MalayaliTVHome.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MalayaliTVHome-APK
+          path: dist/MalayaliTVHome.apk
+          if-no-files-found: error
